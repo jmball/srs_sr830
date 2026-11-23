@@ -1,5 +1,7 @@
 """Native limits and configuration-dependent capabilities."""
 
+from unittest.mock import Mock
+
 import pytest
 
 from sr830 import SR830, settings
@@ -18,17 +20,21 @@ def test_native_limits_are_read_only_and_need_no_connection(driver_type):
 
 @pytest.mark.parametrize("code,available", [(9, True), (10, True), (11, False)])
 def test_auto_gain_checks_actual_time_constant(
-    mock_instrument, resource, query_replies, code, available
+    mock_instrument, resource, query_replies, monkeypatch, code, available
 ):
     query_replies["OFLT?"] = str(code)
+    ready = Mock()
+    monkeypatch.setattr(mock_instrument, "wait_until_ready", ready)
     assert mock_instrument.auto_gain_available is available
     if available:
         mock_instrument.auto_gain()
         resource.write.assert_called_once_with("AGAN")
+        ready.assert_called_once_with()
     else:
         with pytest.raises(RuntimeError, match="1 second or less"):
             mock_instrument.auto_gain()
         resource.write.assert_not_called()
+        ready.assert_not_called()
 
 
 def test_disabled_synchronous_filter_needs_no_frequency_queries(

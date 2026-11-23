@@ -10,11 +10,6 @@ from virtual_sr830 import VirtualSR830
 
 
 def test_serial_inference_and_initialization(connect, driver, manager, resource):
-
-    def check_not_assigned(command):
-        assert driver._instr is None
-
-    resource.write.side_effect = check_not_assigned
     connect(baud_rate=19200, open_timeout=1000)
     manager.open_resource.assert_called_once_with("alias", open_timeout=1000)
     assert driver._instr is resource
@@ -28,6 +23,7 @@ def test_serial_inference_and_initialization(connect, driver, manager, resource)
         "ERRE 255",
         "LIAE 255",
     ]
+    assert resource.query.call_count == 10
 
 
 def test_gpib_inference(connect, manager, resource):

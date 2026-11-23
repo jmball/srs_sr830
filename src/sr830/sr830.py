@@ -93,13 +93,6 @@ _DEVICE_ERRORS = (
     (ErrorFlag.MATH_ERROR, "Internal math error"),
 )
 
-_MEASUREMENT_ERRORS = (
-    (LiaStatusFlag.INPUT_OVERLOAD, "Input or amplifier overload"),
-    (LiaStatusFlag.FILTER_OVERLOAD, "Time constant filter overload"),
-    (LiaStatusFlag.OUTPUT_OVERLOAD, "Output overload"),
-    (LiaStatusFlag.REFERENCE_UNLOCK, "Reference unlock detected"),
-)
-
 
 class InstrumentError(RuntimeError):
     """The SR830 reported command, device, or measurement faults."""
@@ -111,7 +104,7 @@ class SR830:
     Use connect() to open a VISA connection and disconnect() to close it.
     The resource is stored privately in _instr; driver-owned I/O helpers raise
     RuntimeError when disconnected. Normal writes and queries check command and
-    device errors; measurement readers also check overload/unlock status. Event
+    device errors. Callers inspect LIAS for measurement overload/unlock status. Event
     register reads clear latched events. FAST diagnostics are deferred until stop.
     """
 
@@ -271,12 +264,10 @@ class SR830:
                 if not hasattr(resource, key):
                     raise ValueError(f"{key!r} is not a valid VISA resource attribute.")
                 setattr(resource, key, value)
-            resource.write(f"OUTX {interface}")
-            for command in _ENABLE_REGISTER_COMMANDS.values():
-                resource.write(f"{command} 255")
             self._instr = resource
             self._io_desynchronized = False
-            self.check_errors()
+            self.output_interface = interface
+            self.enable_all_status_bytes()
         except BaseException:
             self._instr = None
             # Preserve the initialization error even if close also fails.
@@ -327,8 +318,8 @@ class SR830:
 
         Reads *ESR? and ERRS? directly, independently of enable masks. These
         reads clear latched events, including non-error events such as power-on.
-        Faults may predate the operation. Measurement overload/unlock is checked
-        separately by check_measurement_status(). Automatic checks are deferred
+        Faults may predate the operation. Measurement overload/unlock is
+        available through lia_status. Automatic checks are deferred
         during FAST; explicit checks raise RuntimeError until streaming stops.
         """
         errors: list[str] = []
@@ -346,18 +337,6 @@ class SR830:
             if errors:
                 raise InstrumentError("; ".join(errors)) from exc
             raise
-        if errors:
-            raise InstrumentError("; ".join(errors))
-
-    def check_measurement_status(self) -> None:
-        """Raise InstrumentError for latched overload or reference-unlock faults.
-
-        Reads and clears LIAS?, including ordinary events such as triggers.
-        Measurement readers call this automatically. Configuration writes leave
-        this register alone, allowing callers to fix an overload or unlock.
-        """
-        status = self.lia_status
-        errors = [message for flag, message in _MEASUREMENT_ERRORS if status & flag]
         if errors:
             raise InstrumentError("; ".join(errors))
 
@@ -1638,10 +1617,12 @@ class SR830:
                 "Auto gain requires a time constant of 1 second or less."
             )
         self._write("AGAN")
+        self.wait_until_ready()
 
     def auto_reserve(self) -> None:
-        """Automatically set reserve."""
+        """Automatically set reserve and wait for command completion."""
         self._write("ARSV")
+        self.wait_until_ready()
 
     def auto_phase(self) -> None:
         """Automatically set phase."""
@@ -1827,7 +1808,6 @@ class SR830:
             self._discard_fast_data()
             self._fast_running = False
             self.check_errors()
-            self.check_measurement_status()
         else:
             self._write("PAUS")
 
@@ -1841,7 +1821,6 @@ class SR830:
             self._discard_fast_data()
             self._fast_running = False
             self.check_errors()
-            self.check_measurement_status()
         else:
             self._write("REST")
 
@@ -1868,7 +1847,6 @@ class SR830:
         _validate_enum(parameter, MeasurementParameter)
         if parameter in range(1, 5):
             value = float(self._query(f"OUTP? {int(parameter)}"))
-            self.check_measurement_status()
             return value
         else:
             raise ValueError(
@@ -1895,7 +1873,6 @@ class SR830:
         _validate_enum(channel, Channel)
         if channel in [1, 2]:
             value = float(self._query(f"OUTR? {int(channel)}"))
-            self.check_measurement_status()
             return value
         else:
             raise ValueError(f"Invalid channel: {channel}. Must be 0 (Ch1) or 1 (Ch2).")
@@ -1947,7 +1924,6 @@ class SR830:
         ):
             parameter_text = ",".join([str(int(i)) for i in parameters])
             values = self._query(f"SNAP? {parameter_text}").split(",")
-            self.check_measurement_status()
             return (float(i) for i in values)
         else:
             raise ValueError(
@@ -1998,7 +1974,6 @@ class SR830:
         if start_bin + bins > self.buffer_size:
             raise ValueError("Requested range exceeds the stored buffer points.")
         yield
-        self.check_measurement_status()
         # Deliberately do not resume after transfer/decoding failures.
         if loop and resume:
             self.start()
@@ -2141,7 +2116,6 @@ class SR830:
                 self._fast_running = False
                 if was_running:
                     self.check_errors()
-                    self.check_measurement_status()
         else:
             raise ValueError(
                 f"Invalid data transfer mode: {mode}. Must be 0 (off), 1 (on [DOS]), "
@@ -2157,7 +2131,6 @@ class SR830:
             self._discard_fast_data()
             self._fast_running = False
             self.check_errors()
-            self.check_measurement_status()
         else:
             self._write("*RST")
 
@@ -2412,7 +2385,7 @@ class SR830:
         LiaStatusFlag
             Latched overload/unlock faults and ordinary events such as triggers.
             This raw diagnostic performs no automatic fault checks. Reading it
-            consumes events that check_measurement_status() would otherwise see.
+            consumes the latched events it reports.
         """
         return LiaStatusFlag(self.get_status_byte(StatusRegister.LIA_STATUS))
 

@@ -55,7 +55,9 @@ def test_ordinary_events_are_not_errors_and_explicit_reads_do_not_consume_other_
         settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.TIME_CONSTANT_CHANGED,
     )
     simulation.check_errors()
-    simulation.check_measurement_status()
+    assert simulation.lia_status == (
+        settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.TIME_CONSTANT_CHANGED
+    )
     assert simulation.get_status_byte("standard_event") == 0
     simulation.inject_status("error", settings.ErrorFlag.RAM_ERROR)
     assert simulation.get_status_byte("lia_status") == 0
@@ -75,19 +77,15 @@ def test_disabled_enable_masks_do_not_hide_faults(simulation):
     simulation.check_errors()  # Latched fault was cleared by the first check.
 
 
-def test_configuration_can_fix_a_measurement_fault(simulation):
+def test_measurement_returns_value_and_caller_reads_status(simulation):
     simulation.amplitude = 0.01
     simulation.phase = 0
     simulation.wait_for_settling(time_constants=101)
     simulation.sensitivity = settings.Sensitivity.x1m
     simulation.sensitivity = settings.Sensitivity.x1
-    # Configuration left the old overload latch available to the measurement.
-    with pytest.raises(InstrumentError, match="overload"):
-        simulation.measure(settings.MeasurementParameter.X)
     assert simulation.measure(settings.MeasurementParameter.X) == 0.01
     simulation.set_external_reference(42, locked=False)
-    with pytest.raises(InstrumentError, match="Reference unlock"):
-        simulation.check_measurement_status()
+    assert simulation.lia_status & settings.LiaStatusFlag.REFERENCE_UNLOCK
 
 
 @pytest.mark.parametrize("command", ["INVALID", "FREQ 100"])
@@ -278,11 +276,11 @@ def test_fault_in_trace_prevents_requested_loop_resume(simulation, simulation_cl
     simulation.start()
     simulation_clock.advance(1)
     simulation.inject_status("lia_status", settings.LiaStatusFlag.INPUT_OVERLOAD)
-    with pytest.raises(InstrumentError, match="Input or amplifier overload"):
-        simulation.get_ascii_buffer_data(1, 0, 1, resume=True)
+    assert len(simulation.get_ascii_buffer_data(1, 0, 1, resume=True)) == 1
+    assert simulation.lia_status & settings.LiaStatusFlag.INPUT_OVERLOAD
     points = simulation.buffer_size
     simulation_clock.advance(2)
-    assert simulation.buffer_size == points
+    assert simulation.buffer_size > points
 
 
 @pytest.mark.parametrize(

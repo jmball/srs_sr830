@@ -263,8 +263,8 @@ lia_status = instrument.lia_status  # LIAS? -> LiaStatusFlag
 Each property access performs I/O and returns the raw flag mask without raising
 for reported instrument faults or querying other registers. They read and clear the selected register,
 independently of enable masks. Reading them consumes events the automatic error
-checks would otherwise see. `check_errors()` and `check_measurement_status()`
-use these same queries to interpret faults and raise `InstrumentError`.
+checks would otherwise see. `check_errors()` uses its queries to interpret
+command and device faults; measurement-status policy belongs to the caller.
 
 The enums are the public representation of discrete settings; legacy value
 and description tables have been removed. Member meanings, physical units,
@@ -476,14 +476,17 @@ except InstrumentError:
 ```
 
 The exception message describes the detected faults; the traceback identifies
-the operation. Faults may have been latched earlier. `measure()`,
-`read_display()`, `measure_multiple()`, and buffer readers also check `LIAS?`
-for overload and reference unlock; call `check_measurement_status()` explicitly
-when needed. Configuration operations leave measurement status alone so callers
-can correct an overload or unlock. Auxiliary voltage reads only check command
-and device errors. FAST streaming defers checks until `pause()`, buffer reset,
-instrument reset, or disabling FAST, after pending binary output is cleared;
-streamed counts remain provisional until that check succeeds.
+the operation. Measurement and buffer methods issue their corresponding query
+commands and return their values without interpreting LIAS. Read
+`instrument.lia_status` in the caller to inspect and clear latched overload,
+reference-unlock, and other measurement events. For an example that raises an
+`InstrumentError` for overload/unlock, see
+[`configure_and_measure.py`](examples/configure_and_measure.py). Since LIAS is
+latched, callers can read it before a measurement to discard older events, then
+read it after the measurement to check faults from that interval. This also
+clears other older LIA events. Auxiliary voltage reads only check command and
+device errors. FAST streaming defers command-error checks until pending binary
+output has been cleared.
 
 These checks read and clear event registers, including ordinary events such as
 power-on, triggers, and time-constant changes. Those events and message-available

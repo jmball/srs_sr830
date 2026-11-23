@@ -144,8 +144,8 @@ def test_zero_display_ratio_denominator_sets_overload(simulation):
     simulation.phase = 0
     simulation.wait_for_settling(time_constants=101)
     simulation.set_display(1, Channel1Display.X, Channel1Ratio.AUX_IN_1)
-    with pytest.raises(InstrumentError, match="Output overload"):
-        simulation.read_display(1)
+    assert simulation.read_display(1) == 0
+    assert simulation.lia_status & LiaStatusFlag.OUTPUT_OVERLOAD
 
 
 def test_snap_includes_reference_frequency(simulation):
@@ -660,8 +660,7 @@ def test_constructor_can_start_with_unlocked_external_reference():
         instrument.connect()
         instrument.reference_source = ReferenceSource.EXTERNAL
         assert instrument.reference_frequency == 0
-        with pytest.raises(InstrumentError, match="Reference unlock"):
-            instrument.check_measurement_status()
+        assert instrument.lia_status & LiaStatusFlag.REFERENCE_UNLOCK
         instrument.set_external_reference(137, locked=True)
         assert instrument.reference_frequency == 137
 

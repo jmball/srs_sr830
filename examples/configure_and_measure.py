@@ -8,7 +8,21 @@ import argparse
 
 import pyvisa
 
-from sr830 import SR830, settings
+from sr830 import SR830, InstrumentError, settings
+
+
+def check_measurement_status(instrument: SR830) -> None:
+    """Raise for overload or reference unlock reported by the latest measurement."""
+    status = instrument.lia_status
+    faults = (
+        (settings.LiaStatusFlag.INPUT_OVERLOAD, "Input or amplifier overload"),
+        (settings.LiaStatusFlag.FILTER_OVERLOAD, "Time constant filter overload"),
+        (settings.LiaStatusFlag.OUTPUT_OVERLOAD, "Output overload"),
+        (settings.LiaStatusFlag.REFERENCE_UNLOCK, "Reference unlock detected"),
+    )
+    messages = [message for flag, message in faults if status & flag]
+    if messages:
+        raise InstrumentError("; ".join(messages))
 
 
 def parse_args() -> argparse.Namespace:
@@ -134,6 +148,8 @@ def main() -> None:
 
         # Use the manual's slope-dependent estimate for 99% low-pass settling.
         instrument.wait_for_settling()
+        # LIAS is latched: discard prior events, then check faults after reading.
+        instrument.lia_status
         x, y, magnitude, phase = instrument.measure_multiple(
             [
                 settings.MeasurementParameter.X,
@@ -142,6 +158,7 @@ def main() -> None:
                 settings.MeasurementParameter.PHASE,
             ]
         )
+        check_measurement_status(instrument)
         print(f"X: {x:.6g} V RMS")
         print(f"Y: {y:.6g} V RMS")
         print(f"R: {magnitude:.6g} V RMS")
