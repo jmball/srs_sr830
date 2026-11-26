@@ -29,7 +29,7 @@ def test_auto_gain_checks_actual_time_constant(
     if available:
         mock_instrument.auto_gain()
         resource.write.assert_called_once_with("AGAN")
-        ready.assert_called_once_with()
+        ready.assert_called_once_with(300.0)
     else:
         with pytest.raises(RuntimeError, match="1 second or less"):
             mock_instrument.auto_gain()

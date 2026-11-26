@@ -133,3 +133,6 @@ dmypy.json
 
 # Ruff
 .ruff_cache/
+
+# Local reference documents (manufacturer manuals); not distributed
+ref/

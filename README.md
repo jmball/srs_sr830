@@ -285,6 +285,15 @@ an AGAN command that would silently do nothing (manual section 5-11).
 Availability means the operation is permitted, not that it has completed or
 will find a suitable sensitivity. Keep settings stable during the check/call.
 
+`auto_gain()`, `auto_reserve()`, `auto_phase()`, and `auto_offset(parameter)` send
+the command, wait for completion, and then check for faults. Each accepts a
+keyword-only `timeout` in seconds (default 300 for auto gain, 60 for the others).
+The manual gives no duration bound for auto gain. The SR830 cannot abort an auto
+function and queues other commands until it finishes, so a timeout only stops
+waiting and raises `TimeoutError`. Without native GPIB polling, the pending
+status reply leaves response framing uncertain; reconnect before further I/O.
+After `auto_phase()`, use `wait_for_settling()` before measuring.
+
 `sync_filter_status` reports the selected mode; `synchronous_filter_active`
 reports activity as `True`, `False`, or `None`. When enabled, filtering turns on
 below 199.21 Hz and off above 203.12 Hz of detection frequency (reference
@@ -304,7 +313,8 @@ acquisition paused. The instrument cannot reliably report whether an existing
 scan is paused, so this is an explicit policy rather than an inferred restoration.
 One-shot scans are not automatically paused or restarted.
 
-Normal checked writes already wait for command completion.
+Normal checked writes wait for command completion implicitly: the fault-check
+query is answered after the command finishes, within the VISA I/O timeout.
 `wait_until_ready(timeout=10)` can wait for independently initiated operations,
 using native VISA status polling where supported and a queued query otherwise.
 

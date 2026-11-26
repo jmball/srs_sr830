@@ -186,6 +186,11 @@ the hardware driver's context manager calls `disconnect()` on exit.
 - Query-timeout recovery attempts device clear and diagnostics only on native
   GPIB; preserve the original VISA timeout if no fault is confirmed. Unrecovered
   timeouts and short binary responses require reconnecting before further I/O.
+- Any public method that relies on wait_until_ready() takes a keyword-only
+  timeout (seconds; 60 s default for higher-level operations, 300 s for
+  auto_gain, whose duration the manual does not bound). Long-running commands are sent without the immediate fault check,
+  because the SR830 answers *ESR? only after they finish; wait for completion,
+  then check faults. The instrument cannot abort them; a timeout only stops waiting.
 - Completion waits and FAST reads have finite timeout budgets. Settling waits
   have no overall timeout: default to the manual's 99% low-pass estimates of
   5/7/9/10 time constants for 6/12/18/24 dB/oct (manual 3-21), with an optional

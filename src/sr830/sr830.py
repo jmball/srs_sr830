@@ -72,6 +72,7 @@ logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
 _NOT_CONNECTED_MESSAGE = "Instrument is not connected."
+_READY_POLL_INTERVAL = 0.01  # seconds between native completion polls
 
 
 _STANDARD_EVENT_ERRORS = (
@@ -342,6 +343,18 @@ class SR830:
 
     def _write(self, command: str) -> None:
         self._raw_write(command)
+        if not self._fast_running:
+            self.check_errors()
+
+    def _write_and_wait(self, command: str, timeout: float) -> None:
+        """Send a long-running command, wait for completion, then check faults.
+
+        The SR830 queues other commands until this one finishes, so the fault
+        check follows completion instead of being limited by the VISA timeout.
+        """
+        self._validate_wait(timeout, _READY_POLL_INTERVAL)
+        self._raw_write(command)
+        self.wait_until_ready(timeout)
         if not self._fast_running:
             self.check_errors()
 
@@ -1391,8 +1404,10 @@ class SR830:
                 f"Invalid paramter: {parameter}. Must be 1 (X), 2 (Y), or 3 (R)."
             )
 
-    def auto_offset(self, parameter: OutputParameter | int) -> None:
-        """Set parameter offset to zero.
+    def auto_offset(
+        self, parameter: OutputParameter | int, *, timeout: float = 60.0
+    ) -> None:
+        """Automatically offset a parameter to zero and wait for completion.
 
         Parameters
         ----------
@@ -1402,10 +1417,13 @@ class SR830:
                 * 1 : X
                 * 2 : Y
                 * 3 : R
+        timeout : float, optional
+            Positive completion budget in seconds. See auto_gain() for the
+            state after a TimeoutError.
         """
         _validate_enum(parameter, OutputParameter)
         if parameter in range(1, 4):
-            self._write(f"AOFF {int(parameter)}")
+            self._write_and_wait(f"AOFF {int(parameter)}", timeout)
         else:
             raise ValueError(
                 f"Invalid paramter: {parameter}. Must be 1 (X), 2 (Y), or 3 (R)."
@@ -1603,30 +1621,63 @@ class SR830:
         """
         return TimeConstant(self.time_constant).seconds <= 1.0
 
-    def auto_gain(self) -> None:
-        """Automatically set the gain.
+    def auto_gain(self, *, timeout: float = 300.0) -> None:
+        """Automatically set the gain and wait for completion.
+
+        Auto gain takes longer at longer time constants (manual 5-11), and the
+        manual gives no duration bound. The instrument cannot be told to abort
+        it; a timeout only stops waiting.
+
+        Parameters
+        ----------
+        timeout : float, optional
+            Positive completion budget in seconds. The 300 s default allows for
+            stepping through all sensitivities with settling at a 1 s time constant.
 
         Raises
         ------
         RuntimeError
             If the time constant exceeds one second, for which native AGAN
             silently does nothing. Settings must remain stable during this call.
+        TimeoutError
+            If completion was not observed in time. The instrument may still be
+            running the function and queues later commands until it finishes.
+            Without native GPIB polling, the pending status reply leaves framing
+            uncertain, so disconnect and reconnect before further I/O.
         """
+        # Reject an invalid budget before querying the time constant.
+        self._validate_wait(timeout, _READY_POLL_INTERVAL)
         if not self.auto_gain_available:
             raise RuntimeError(
                 "Auto gain requires a time constant of 1 second or less."
             )
-        self._write("AGAN")
-        self.wait_until_ready()
+        self._write_and_wait("AGAN", timeout)
 
-    def auto_reserve(self) -> None:
-        """Automatically set reserve and wait for command completion."""
-        self._write("ARSV")
-        self.wait_until_ready()
+    def auto_reserve(self, *, timeout: float = 60.0) -> None:
+        """Automatically set the reserve and wait for completion.
 
-    def auto_phase(self) -> None:
-        """Automatically set phase."""
-        self._write("APHS")
+        Parameters
+        ----------
+        timeout : float, optional
+            Positive completion budget in seconds. See auto_gain() for the
+            state after a TimeoutError.
+        """
+        self._write_and_wait("ARSV", timeout)
+
+    def auto_phase(self, *, timeout: float = 60.0) -> None:
+        """Automatically set the phase shift and wait for command completion.
+
+        The outputs then take several time constants to reach their new values;
+        use wait_for_settling() before measuring. If the phase is unstable, the
+        instrument leaves the phase shift unchanged (manual 5-11).
+
+        Parameters
+        ----------
+        timeout : float, optional
+            Positive completion budget in seconds. See auto_gain() for the
+            state after a TimeoutError.
+        """
+        self._write_and_wait("APHS", timeout)
 
     # --- Data storage commands ---
 
@@ -2460,7 +2511,7 @@ class SR830:
             resource.timeout = previous
 
     def wait_until_ready(
-        self, timeout: float = 10.0, *, poll_interval: float = 0.01
+        self, timeout: float = 10.0, *, poll_interval: float = _READY_POLL_INTERVAL
     ) -> None:
         """Wait for command completion within timeout seconds.
 

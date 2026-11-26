@@ -151,3 +151,76 @@ def test_non_timeout_visa_errors_are_preserved(mock_instrument, resource, operat
         getattr(mock_instrument, operation)()
     assert caught.value is failure
     assert resource.timeout == 2000
+
+
+READY = int(SerialPollFlag.NO_COMMAND_IN_PROGRESS)
+AUTO_FUNCTIONS = [
+    pytest.param("auto_gain", (), "AGAN", 300, id="auto-gain"),
+    pytest.param("auto_reserve", (), "ARSV", 60, id="auto-reserve"),
+    pytest.param("auto_phase", (), "APHS", 60, id="auto-phase"),
+    pytest.param("auto_offset", (3,), "AOFF 3", 60, id="auto-offset"),
+]
+
+
+@pytest.mark.parametrize("name,args,command,default", AUTO_FUNCTIONS)
+def test_auto_function_checks_faults_only_after_completion(
+    mock_instrument, resource, query_replies, name, args, command, default
+):
+    # The SR830 holds *ESR? until a running command finishes, so an immediate
+    # fault check would be limited by the VISA timeout instead of the budget.
+    query_replies["OFLT?"] = "8"  # 100 ms permits auto gain.
+    resource.timeout = 2000
+    resource.read_stb.side_effect = [0, 0, READY]
+    getattr(mock_instrument, name)(*args)
+    calls = [
+        (call[0], call.args[0] if call.args else None) for call in resource.method_calls
+    ]
+    sent = calls.index(("write", command))
+    assert calls[sent + 1 :] == [
+        ("read_stb", None),
+        ("read_stb", None),
+        ("read_stb", None),
+        ("query", "*ESR?"),
+        ("query", "ERRS?"),
+    ]
+    assert resource.timeout == 2000
+
+
+@pytest.mark.parametrize("name,args,command,default", AUTO_FUNCTIONS)
+def test_auto_function_barrier_uses_default_budget_without_native_poll(
+    mock_instrument, resource, query_replies, name, args, command, default
+):
+    query_replies["OFLT?"] = "8"
+    resource.timeout = 2000
+    resource.read_stb.side_effect = NotImplementedError
+    budgets = []
+
+    def reply(query):
+        if query == "*STB?":
+            budgets.append(resource.timeout)
+            return str(READY)
+        return query_replies[query]
+
+    resource.query.side_effect = reply
+    getattr(mock_instrument, name)(*args)
+    assert budgets == [default * 1000]
+    assert resource.timeout == 2000
+
+
+@pytest.mark.parametrize("name,args,command,default", AUTO_FUNCTIONS)
+@pytest.mark.parametrize("timeout", [0, -1.0, float("inf"), float("nan")])
+def test_auto_function_rejects_invalid_timeout_before_io(
+    mock_instrument, resource, name, args, command, default, timeout
+):
+    with pytest.raises(ValueError, match="finite and positive"):
+        getattr(mock_instrument, name)(*args, timeout=timeout)
+    resource.write.assert_not_called()
+    resource.query.assert_not_called()
+
+
+def test_auto_function_timeout_stops_waiting(mock_instrument, resource, clock):
+    resource.read_stb.return_value = 0
+    with pytest.raises(TimeoutError):
+        mock_instrument.auto_reserve(timeout=0.05)
+    resource.write.assert_called_once_with("ARSV")
+    resource.query.assert_not_called()

@@ -89,6 +89,7 @@ def test_offset_and_expansion_wire_contract(mock_instrument, resource, query_rep
         2,
     )
     resource.query.assert_any_call("OEXP? 3")
+    resource.read_stb.return_value = int(settings.SerialPollFlag.NO_COMMAND_IN_PROGRESS)
     mock_instrument.auto_offset(settings.OutputParameter.R)
     resource.write.assert_called_with("AOFF 3")
 
