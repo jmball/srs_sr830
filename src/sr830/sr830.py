@@ -2144,9 +2144,9 @@ class SR830:
 
         Returns
         -------
-        idn : list
-            List of identification strings consisting of manufacturer, model, serial
-            number, and firmware version number in order.
+        idn : str
+            Comma-separated manufacturer, model, serial number, and firmware
+            version, as returned by the instrument.
         """
         return self._query("*IDN?")
 

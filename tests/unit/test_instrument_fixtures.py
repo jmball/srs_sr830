@@ -7,14 +7,26 @@ import pytest
 from pyvisa.constants import Parity, StopBits
 
 from sr830 import SR830
+from tests import support
 from tests.support import (
     InstrumentOptions,
+    ManualClock,
     open_instrument,
     positive_float,
     positive_int,
     preserve_settings,
 )
 from virtual_sr830 import VirtualSR830
+
+
+@pytest.fixture(autouse=True)
+def reconnect_clock(monkeypatch):
+    """Isolate the hardware reconnect gap from wall-clock time and other tests."""
+    clock = ManualClock(now=100.0)
+    monkeypatch.setattr(support.time, "monotonic", clock)
+    monkeypatch.setattr(support.time, "sleep", clock.advance)
+    monkeypatch.setattr(support, "_last_hardware_close", None)
+    return clock
 
 
 def test_default_backend_never_constructs_a_visa_manager():
@@ -53,6 +65,24 @@ def test_explicit_hardware_backend_and_serial_options(manager, resource, query_r
     manager.open_resource.assert_called_once_with("serial-alias")
     resource.close.assert_called_once()
     manager.close.assert_called_once()
+
+
+def test_hardware_reconnect_waits_for_adapter_gap(
+    manager, query_replies, reconnect_clock
+):
+    query_replies["*IDN?"] = "Stanford_Research_Systems,SR830,1234,1.07"
+    options = InstrumentOptions(
+        resource_name="TCPIP0::192.0.2.10::4002::SOCKET", output_interface=0
+    )
+    connected_at = []
+    with patch("tests.support.pyvisa.ResourceManager", return_value=manager):
+        for _ in range(2):
+            with open_instrument(options):
+                connected_at.append(reconnect_clock.now)
+            reconnect_clock.advance(0.05)
+    # First connection is immediate; the second waits until 0.2 s after the close.
+    assert connected_at[0] == 100.0
+    assert connected_at[1] == pytest.approx(100.2)
 
 
 @pytest.mark.parametrize("failure_stage", ["open", "identity", "test"])

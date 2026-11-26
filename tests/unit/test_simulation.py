@@ -11,7 +11,6 @@ from sr830 import (
     Channel2Ratio,
     DataTransferMode,
     EndOfBufferMode,
-    ErrorFlag,
     InputConfiguration,
     InstrumentError,
     LiaStatusFlag,
@@ -253,13 +252,20 @@ def test_save_and_recall_copy_complete_configuration(simulation):
 
 def test_reset_preserves_interface_and_status_registers(simulation):
     simulation.output_interface = 0
-    simulation.set_enable_register("error", ErrorFlag.RAM_ERROR)
-    simulation.inject_status("error", ErrorFlag.RAM_ERROR)
-    # Inspect the protocol operation before automatic checks consume the latch.
+    simulation.set_enable_register("standard_event", StandardEventFlag.EXECUTION_ERROR)
+    # Raw I/O latches an execution error (unsaved setup) and inspects *RST
+    # before automatic checks consume the latch.
+    simulation._raw_write("RSET 8")
     simulation._raw_write("*RST")
-    assert simulation.get_status_byte("error") == ErrorFlag.RAM_ERROR
+    assert (
+        simulation.get_status_byte("standard_event")
+        == StandardEventFlag.EXECUTION_ERROR
+    )
     assert simulation.output_interface == 0
-    assert simulation.get_enable_register("error") == ErrorFlag.RAM_ERROR
+    assert (
+        simulation.get_enable_register("standard_event")
+        == StandardEventFlag.EXECUTION_ERROR
+    )
     assert simulation.sensitivity == Sensitivity.x1
     assert simulation.time_constant == TimeConstant.ms_100
     assert simulation.sample_rate == SampleRate.Hz_1
@@ -267,27 +273,31 @@ def test_reset_preserves_interface_and_status_registers(simulation):
 
 def test_register_masks_bit_writes_and_clear_on_read(simulation):
     simulation.clear_status_registers()
-    simulation.set_enable_register("error", 0)
-    simulation.inject_status("error", ErrorFlag.RAM_ERROR | ErrorFlag.ROM_ERROR)
-    assert not simulation.get_status_byte("serial_poll") & SerialPollFlag.ERROR
-    # Raw I/O deliberately preserves the fault latches for this register test.
-    simulation._raw_write("ERRE 2,1")
-    assert simulation._raw_query("ERRE?") == "4"
-    assert simulation.get_status_byte("serial_poll") & SerialPollFlag.ERROR
-    assert simulation.get_status_byte("error", 2) == 1
-    assert simulation.get_status_byte("error") == ErrorFlag.ROM_ERROR
-    assert simulation.get_status_byte("error") == 0
-    simulation.inject_status("standard_event", StandardEventFlag.EXECUTION_ERROR)
+    simulation.set_enable_register("lia_status", 0)
+    simulation.time_constant = TimeConstant.ms_30
+    simulation.trigger()
+    assert not simulation.get_status_byte("serial_poll") & SerialPollFlag.LIA_STATUS
+    simulation._raw_write("LIAE 5,1")
+    assert simulation._raw_query("LIAE?") == "32"
+    assert simulation.get_status_byte("serial_poll") & SerialPollFlag.LIA_STATUS
+    assert simulation.get_status_byte("lia_status", 5) == 1
+    assert simulation.get_status_byte("lia_status") == LiaStatusFlag.TRIGGER
+    assert simulation.get_status_byte("lia_status") == 0
+    # Raw I/O leaves the execution error latched for *CLS to clear.
+    simulation._raw_write("RSET 8")
     simulation.clear_status_registers()
     assert simulation.get_status_byte("standard_event") == 0
 
 
 def test_native_poll_acknowledges_srq(simulation):
-    simulation.set_enable_register("serial_poll", SerialPollFlag.ERROR)
-    simulation.inject_status("error", ErrorFlag.RAM_ERROR)
+    simulation.clear_status_registers()
+    simulation.set_enable_register("serial_poll", SerialPollFlag.LIA_STATUS)
+    simulation.time_constant = TimeConstant.ms_30
     assert simulation.serial_poll() & SerialPollFlag.SERVICE_REQUEST
     assert not simulation.serial_poll() & SerialPollFlag.SERVICE_REQUEST
-    simulation.inject_status("error", ErrorFlag.ROM_ERROR)
+    # A new request needs the summary bit to clear and then be set again.
+    simulation.lia_status
+    simulation.trigger()
     assert simulation.serial_poll() & SerialPollFlag.SERVICE_REQUEST
 
 
@@ -449,7 +459,6 @@ def test_input_properties_drive_subsequent_acquisition_samples(
         lambda s: s.set_aux_input(0, 0),
         lambda s: s.set_aux_input(1, 11),
         lambda s: s.set_external_reference(0),
-        lambda s: s.inject_status("serial_poll", 1),
     ],
 )
 def test_simulation_controls_validate_inputs(simulation, operation):

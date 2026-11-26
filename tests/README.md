@@ -22,11 +22,14 @@ simulated acquisition. No hardware is opened without an explicit resource.
 | `unit/test_waiting.py` | Completion polling, manual slope-based settling, and VISA error propagation |
 | `unit/test_simulation.py` | Deterministic filters, signals, setups, registers, acquisition, and streaming |
 | `unit/test_logging.py` | Library logging policy, warnings, and error decoding |
-| `unit/test_instrument_fixtures.py` | Backend selection, option forwarding, failures, and restoration with fake VISA |
-| `integration/test_settings.py` | Setting, display, expansion, and auxiliary-output round trips |
+| `unit/test_instrument_fixtures.py` | Backend selection, option forwarding, failures, restoration, and reconnect gap with fake VISA |
+| `unit/test_api_parity.py` | Virtual public names, member kinds, and signatures match the hardware driver |
+| `integration/test_settings.py` | Setting, harmonic, interface, display, expansion, and auxiliary-output round trips |
 | `integration/test_measurements.py` | Identification and finite public measurement results |
-| `integration/test_buffers.py` | Acquisition/readout through the same hardware or virtual interface |
-| `integration/test_status.py` | Register masks and status reads on both backends |
+| `integration/test_buffers.py` | Timed and triggered acquisition/readout, and FAST streaming or its RS232 rejection |
+| `integration/test_status.py` | Register masks and bits, clear-on-read, `*CLS`, and serial polling on both backends |
+| `integration/test_setups.py` | Setup save/recall in buffer 9 and opt-in reset with recall |
+| `integration/test_auto.py` | Auto functions, completion/settling waits, and synchronous-filter activity |
 | `conftest.py` | CLI options and integration fixtures |
 | `unit/conftest.py` | Unit-test mocks |
 | `support.py`, `cases.py` | Shared helpers and test data |
@@ -111,6 +114,7 @@ Unit tests keep using fake VISA resources even during a hardware run.
 | `--parity` | none, odd, even, mark, or space | VISA default |
 | `--stop-bits` | 1, 1.5, or 2 | VISA default |
 | `--write-termination` | LF, CR, or CRLF | Driver LF |
+| `--allow-reset` | Run the `*RST` test on hardware | Off (virtual always runs it) |
 | `--acquisition-timeout` | Maximum buffer-acquisition wait in seconds | 10 |
 
 Serial options configure native VISA serial resources; configure the serial side
@@ -124,7 +128,18 @@ cleanup failures are reported. Connection initialization enables status register
 normal I/O checks and clears command/device event registers, measurements check
 overload/unlock latches, and disconnect returns the front panel to
 local mode. Buffer tests stop acquisition and erase the existing trace buffers;
-previous buffer contents and scan activity cannot be restored.
+previous buffer contents and scan activity cannot be restored. Setup tests
+overwrite setting buffer 9. Auto-function tests run auto gain, reserve, phase,
+and offset against the applied signal, then restore the affected settings.
+With `--allow-reset`, the reset test saves the current setup to buffer 9, sends
+`*RST`, and recalls it; factory defaults, including the 1 Vrms sine output, apply
+until the recall. FAST streaming tests run only when the instrument responds over
+GPIB; over RS232, a test checks that FAST is rejected instead. `serial_poll` is
+skipped on resources without native status polling.
+
+Each test opens a fresh connection. Hardware connections wait at least 0.2 s
+after the previous one closed, because some Ethernet-serial adapters reset a
+session opened immediately after the last one closed.
 
 The virtual driver models demodulated signals, settling, acquisition, registers,
 and saved setups. Unit simulation tests patch internal time sources to avoid wall-clock delays; integration fixtures acquire actual simulated buffer points.

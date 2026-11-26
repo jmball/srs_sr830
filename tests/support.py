@@ -2,6 +2,7 @@
 
 import argparse
 import math
+import time
 from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -63,6 +64,19 @@ class InstrumentOptions:
         return kwargs
 
 
+# Some Ethernet-serial adapters reset a new TCP session that opens immediately
+# after the previous one closes. 0.1 s was sufficient on the tested adapter.
+HARDWARE_RECONNECT_GAP = 0.2  # seconds
+_last_hardware_close: float | None = None
+
+
+def _wait_for_reconnect_gap() -> None:
+    if _last_hardware_close is not None:
+        remaining = _last_hardware_close + HARDWARE_RECONNECT_GAP - time.monotonic()
+        if remaining > 0:
+            time.sleep(remaining)
+
+
 @contextmanager
 def open_instrument(
     options: InstrumentOptions,
@@ -77,6 +91,8 @@ def open_instrument(
             yield virtual
         return
 
+    global _last_hardware_close
+    _wait_for_reconnect_gap()
     # This fixture owns the manager it creates; the driver only owns its resource.
     manager = pyvisa.ResourceManager(options.visa_backend or "")
     try:
@@ -95,6 +111,7 @@ def open_instrument(
             yield instrument
     finally:
         manager.close()
+        _last_hardware_close = time.monotonic()
 
 
 @contextmanager

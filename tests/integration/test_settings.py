@@ -11,6 +11,7 @@ from sr830 import (
     Channel2Ratio,
     EndOfBufferMode,
     FrontPanelOutputSource,
+    GpibOverrideRemote,
     InputConfiguration,
     InputCoupling,
     InputShieldGrounding,
@@ -19,6 +20,7 @@ from sr830 import (
     LowPassFilterSlope,
     OutputExpansion,
     OutputParameter,
+    ReferenceTrigger,
     ReserveMode,
     SampleRate,
     Sensitivity,
@@ -35,6 +37,8 @@ from tests.support import preserve_settings
     [
         ("reference_phase_shift", 30.25),
         ("sine_amplitude", 0.02),
+        ("reference_trigger", ReferenceTrigger.TTL_RISING_EDGE),
+        ("input_configuration", InputConfiguration.A_MINUS_B),
         ("input_shield_grounding", InputShieldGrounding.FLOAT),
         ("input_coupling", InputCoupling.AC),
         ("line_notch_filter_status", LineNotchFilter.OFF),
@@ -49,6 +53,8 @@ from tests.support import preserve_settings
         ("end_of_buffer_mode", EndOfBufferMode.ONE_SHOT),
         ("trigger_start_mode", TriggerStartMode.OFF),
         ("local_mode", LocalMode.REMOTE),
+        ("gpib_override_remote", GpibOverrideRemote.DISABLED),
+        ("power_on_status_clear_bit", SwitchState.OFF),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
@@ -77,6 +83,24 @@ def test_setting_round_trip(instrument, name, value):
 def test_internal_reference_frequency(internal_reference):
     internal_reference.reference_frequency = 1234.0
     assert internal_reference.reference_frequency == pytest.approx(1234.0, rel=1e-4)
+
+
+def test_harmonic_round_trip(internal_reference):
+    # Harmonic times reference frequency must stay at or below 102 kHz (manual 5-4).
+    with preserve_settings(internal_reference, "harmonic"):
+        internal_reference.reference_frequency = 1000.0
+        internal_reference.harmonic = 3
+        assert internal_reference.harmonic == 3
+
+
+def test_output_interface_rewrite_keeps_connection(instrument, instrument_options):
+    # Rewriting the selected interface exercises OUTX without moving responses
+    # away from the connected interface.
+    interface = instrument.output_interface
+    if instrument_options.output_interface is not None:
+        assert interface == instrument_options.output_interface
+    instrument.output_interface = interface
+    assert instrument.output_interface == interface
 
 
 @pytest.mark.parametrize(

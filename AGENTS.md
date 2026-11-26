@@ -85,9 +85,7 @@ The hardware class is `sr830.SR830`; the virtual class is
   writing commands. Preserve command spelling, channel numbering, and
   interface-specific binary transfer behavior.
 - The SR830 programming manual is linked in both implementation module
-  docstrings. Use the cached `/tmp/SR830m.pdf` and searchable `/tmp/SR830m.txt`
-  for future lookups; if absent, download the official manual to that PDF path
-  and regenerate the text with pdftotext. Consult it when changing protocol behavior.
+  docstrings. Consult it when changing protocol behavior.
 - Python >=3.10 is required. Preserve this minimum unless the task changes
   compatibility.
 - Keep logging configuration in applications. The driver uses a module logger
@@ -149,7 +147,8 @@ Integration fixtures create fresh connections and restore changed properties eve
 when tests fail. Supplying --resource-name selects real hardware; a connection
 failure must fail rather than silently fall back to virtual. Optional arguments
 include --visa-backend, --output-interface, --visa-timeout (ms), serial framing,
-and --acquisition-timeout (seconds). Spell the backend as --visa-backend=@py;
+--acquisition-timeout (seconds), and --allow-reset (hardware *RST; setups use
+buffer 9). Spell the backend as --visa-backend=@py;
 pytest treats a standalone @py as an argument-file reference. Buffer tests
 pause and clear acquisition buffers on both backends. Register tests also run
 on both backends. Verify fixture selection/cleanup with fake resources; do not
@@ -203,7 +202,8 @@ the hardware driver's context manager calls `disconnect()` on exit.
   for constructor conditions, with per-instance copies. Settling and
   acquisition use elapsed monotonic time internally; inherit hardware wait
   helpers. Auto functions are instantaneous. There is no public clock, time
-  stepping, set_signal(), or callback API. Simulation tests patch internal time
+  stepping, set_signal(), status injection, or callback API; status flags arise
+  from simulated conditions. Simulation tests patch internal time
   sources with simulation_clock instead of adding simulation-only caller steps.
   Keep physical units, phase, display offsets/ratios, buffer cadence, register
   latching/clear-on-read, and setup copies consistent. Expand changes ordinary

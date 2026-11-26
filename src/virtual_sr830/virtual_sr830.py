@@ -53,14 +53,12 @@ from sr830.settings import (
     Sensitivity,
     SerialPollFlag,
     StandardEventFlag,
-    StatusRegister,
     SwitchState,
     SynchronousFilter,
     TimeConstant,
     TriggerStartMode,
     _full_scale,
     _validate_enum,
-    _validate_register_value,
 )
 
 
@@ -314,26 +312,6 @@ class VirtualSR830(SR830):
         if not locked:
             self._registers["lia_status"] |= int(LiaStatusFlag.REFERENCE_UNLOCK)
 
-    def inject_status(self, register: StatusRegister | str, value: int) -> None:
-        """Latch fault/event flags for application error-handling tests.
-
-        Parameters
-        ----------
-        register : StatusRegister or str
-            Standard-event, device-error, or LIA-status register. Serial-poll status
-            is computed and cannot be injected directly.
-        value : int
-            Register-compatible IntFlag mask or integer byte, combined with the
-            existing bits using OR. Rearm the service-request latch.
-        """
-        _validate_register_value(register, value, True)
-        if register not in ("standard_event", "error", "lia_status"):
-            raise ValueError(
-                "Inject an event register, not the computed serial-poll byte."
-            )
-        self._registers[register] |= int(value)
-        self._srq_acknowledged = False
-
     # --- Instrument settings and status overrides ---
 
     @property
@@ -577,6 +555,9 @@ class VirtualSR830(SR830):
             result = ((byte >> int(args[0])) & 1) if args else byte
             if not is_enable and key != "*STB":
                 self._registers[register] &= ~(1 << int(args[0])) if args else 0
+                # Clearing the summary bit re-arms SRQ for its next 0-to-1
+                # transition (manual 5-21), even without an intervening poll.
+                self._status_byte()
             return self._format_values(result)
         if key in ("DDEF", "FPOP", "OEXP", "OAUX", "AUXV"):
             index = int(args[0]) - 1

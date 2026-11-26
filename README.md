@@ -431,8 +431,14 @@ This tracks activity only; synchronous period averaging is not simulated.
 
 Signal amplitudes are in V for voltage mode and A for current mode, before
 offset and expansion. Changing input configuration does not rescale the input. `set_aux_input(channel, voltage)` and
-`set_external_reference(frequency, locked=True)` supply external conditions;
-`inject_status(register, mask)` supplies faults for application tests. Configuration
+`set_external_reference(frequency, locked=True)` supply external conditions.
+Status flags arise from simulated conditions: an amplitude above full scale
+latches output overload, an unlocked external reference latches reference
+unlock, and invalid operations such as recalling an unsaved setup latch an
+execution error. Self-test faults (RAM, ROM, DSP, math, battery backup), input
+and filter overloads, and front-panel events are not simulated; application
+tests that need them should substitute their own test double, for example by
+patching the driver method that should raise `InstrumentError`. Configuration
 survives disconnect/reconnect, while I/O requires a connection.
 
 This models an ideal demodulated signal, not the analog front end: notch filters,

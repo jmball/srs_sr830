@@ -68,6 +68,14 @@ def pytest_addoption(parser):
         help="Command termination (default: driver LF).",
     )
     group.addoption(
+        "--allow-reset",
+        action="store_true",
+        help=(
+            "Allow *RST on real hardware. The test saves and recalls setup 9, but "
+            "factory defaults (including 1 Vrms sine output) apply briefly."
+        ),
+    )
+    group.addoption(
         "--acquisition-timeout",
         type=positive_float,
         default=10.0,

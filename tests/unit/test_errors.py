@@ -46,31 +46,41 @@ def test_successful_query_checks_faults_after_reading_response(
     ]
 
 
-def test_ordinary_events_are_not_errors_and_explicit_reads_do_not_consume_other_registers(
-    simulation,
-):
-    simulation.inject_status("standard_event", settings.StandardEventFlag.POWER_ON)
-    simulation.inject_status(
-        "lia_status",
-        settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.TIME_CONSTANT_CHANGED,
-    )
+def test_ordinary_events_are_not_errors(mock_instrument, resource, query_replies):
+    # Power-on and key-press events share *ESR? with faults but are not errors.
+    query_replies["*ESR?"] = "192"
+    mock_instrument.check_errors()
+    assert [call.args[0] for call in resource.query.call_args_list] == [
+        "*ESR?",
+        "ERRS?",
+    ]
+
+
+def test_fault_checks_do_not_consume_lia_events(simulation):
+    simulation.time_constant = settings.TimeConstant.ms_30
+    simulation.trigger()
     simulation.check_errors()
     assert simulation.lia_status == (
         settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.TIME_CONSTANT_CHANGED
     )
-    assert simulation.get_status_byte("standard_event") == 0
-    simulation.inject_status("error", settings.ErrorFlag.RAM_ERROR)
+
+
+def test_explicit_status_read_consumes_fault_before_check(simulation):
+    # Recalling an unsaved setup latches an execution error (manual 5-10). Raw
+    # I/O leaves the latch for the explicit read rather than checking it.
+    simulation._raw_write("RSET 8")
     assert simulation.get_status_byte("lia_status") == 0
-    assert simulation.get_status_byte("error") == settings.ErrorFlag.RAM_ERROR
-    simulation.check_errors()  # The explicit raw read already consumed the fault.
+    assert (
+        simulation.get_status_byte("standard_event")
+        == settings.StandardEventFlag.EXECUTION_ERROR
+    )
+    simulation.check_errors()
 
 
 def test_disabled_enable_masks_do_not_hide_faults(simulation):
     simulation.set_enable_register("standard_event", 0)
     simulation.set_enable_register("error", 0)
-    simulation.inject_status(
-        "standard_event", settings.StandardEventFlag.EXECUTION_ERROR
-    )
+    simulation._raw_write("RSET 8")
     assert not simulation.serial_poll() & settings.SerialPollFlag.STANDARD_EVENT
     with pytest.raises(InstrumentError, match="cannot execute"):
         simulation.check_errors()
@@ -270,14 +280,19 @@ def test_buffer_timeout_recovers_before_reading_error_registers(
     assert gpib_resource.timeout == 5000
 
 
-def test_fault_in_trace_prevents_requested_loop_resume(simulation, simulation_clock):
+def test_overload_latch_does_not_prevent_requested_loop_resume(
+    simulation, simulation_clock
+):
     simulation.sample_rate = settings.SampleRate.Hz_1
     simulation.end_of_buffer_mode = settings.EndOfBufferMode.LOOP
     simulation.start()
     simulation_clock.advance(1)
-    simulation.inject_status("lia_status", settings.LiaStatusFlag.INPUT_OVERLOAD)
+    # A signal above full scale latches an output overload while sampling.
+    simulation.amplitude = 0.01
+    simulation.sensitivity = settings.Sensitivity.x1m
+    simulation_clock.advance(1)
     assert len(simulation.get_ascii_buffer_data(1, 0, 1, resume=True)) == 1
-    assert simulation.lia_status & settings.LiaStatusFlag.INPUT_OVERLOAD
+    assert simulation.lia_status & settings.LiaStatusFlag.OUTPUT_OVERLOAD
     points = simulation.buffer_size
     simulation_clock.advance(2)
     assert simulation.buffer_size > points
@@ -308,15 +323,15 @@ def test_status_properties_return_flags_without_automatic_checks(
 
 
 def test_simulated_status_properties_clear_only_the_selected_register(simulation):
-    simulation.inject_status("standard_event", settings.StandardEventFlag.COMMAND_ERROR)
-    simulation.inject_status("error", settings.ErrorFlag.MATH_ERROR)
-    simulation.inject_status("lia_status", settings.LiaStatusFlag.REFERENCE_UNLOCK)
-    assert simulation.standard_event_status == settings.StandardEventFlag.COMMAND_ERROR
+    simulation._raw_write("RSET 8")
+    simulation.set_external_reference(1000.0, locked=False)
+    assert (
+        simulation.standard_event_status == settings.StandardEventFlag.EXECUTION_ERROR
+    )
     assert simulation.standard_event_status == 0
-    assert simulation.error_status == settings.ErrorFlag.MATH_ERROR
-    assert simulation.error_status == 0
     assert simulation.lia_status == settings.LiaStatusFlag.REFERENCE_UNLOCK
     assert simulation.lia_status == 0
+    assert simulation.error_status == 0
 
 
 @pytest.mark.parametrize("reply", ["-1", "256"])
