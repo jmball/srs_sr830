@@ -132,8 +132,11 @@ previous buffer contents and scan activity cannot be restored. Setup tests
 overwrite setting buffer 9. Auto-function tests run auto gain, reserve, phase,
 and offset against the applied signal, then restore the affected settings.
 With `--allow-reset`, the reset test saves the current setup to buffer 9, sends
-`*RST`, and recalls it; factory defaults, including the 1 Vrms sine output, apply
-until the recall. FAST streaming tests run only when the instrument responds over
+`*RST`, and recalls it, then writes the recorded settings back through the
+public setters in case the recall misses any; factory defaults, including the
+1 Vrms sine output, apply until the recall. The `*PSC` round trip is an expected
+failure on serial hardware: firmware 1.07 over RS232 rejects `*PSC 0`/`*PSC 1`
+as illegal commands and `*PSC?` always reads 65. FAST streaming tests run only when the instrument responds over
 GPIB; over RS232, a test checks that FAST is rejected instead. `serial_poll` is
 skipped on resources without native status polling.
 

@@ -57,11 +57,11 @@ def test_ordinary_events_are_not_errors(mock_instrument, resource, query_replies
 
 
 def test_fault_checks_do_not_consume_lia_events(simulation):
-    simulation.time_constant = settings.TimeConstant.ms_30
+    simulation.reference_frequency = 100.0
     simulation.trigger()
     simulation.check_errors()
     assert simulation.lia_status == (
-        settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.TIME_CONSTANT_CHANGED
+        settings.LiaStatusFlag.TRIGGER | settings.LiaStatusFlag.FREQUENCY_RANGE_CHANGED
     )
 
 

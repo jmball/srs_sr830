@@ -274,13 +274,13 @@ def test_reset_preserves_interface_and_status_registers(simulation):
 def test_register_masks_bit_writes_and_clear_on_read(simulation):
     simulation.clear_status_registers()
     simulation.set_enable_register("lia_status", 0)
-    simulation.time_constant = TimeConstant.ms_30
+    simulation.reference_frequency = 100.0  # Latches the range change, bit 4.
     simulation.trigger()
     assert not simulation.get_status_byte("serial_poll") & SerialPollFlag.LIA_STATUS
-    simulation._raw_write("LIAE 5,1")
-    assert simulation._raw_query("LIAE?") == "32"
+    simulation._raw_write("LIAE 4,1")
+    assert simulation._raw_query("LIAE?") == "16"
     assert simulation.get_status_byte("serial_poll") & SerialPollFlag.LIA_STATUS
-    assert simulation.get_status_byte("lia_status", 5) == 1
+    assert simulation.get_status_byte("lia_status", 4) == 1
     assert simulation.get_status_byte("lia_status") == LiaStatusFlag.TRIGGER
     assert simulation.get_status_byte("lia_status") == 0
     # Raw I/O leaves the execution error latched for *CLS to clear.
@@ -292,7 +292,7 @@ def test_register_masks_bit_writes_and_clear_on_read(simulation):
 def test_native_poll_acknowledges_srq(simulation):
     simulation.clear_status_registers()
     simulation.set_enable_register("serial_poll", SerialPollFlag.LIA_STATUS)
-    simulation.time_constant = TimeConstant.ms_30
+    simulation.reference_frequency = 100.0
     assert simulation.serial_poll() & SerialPollFlag.SERVICE_REQUEST
     assert not simulation.serial_poll() & SerialPollFlag.SERVICE_REQUEST
     # A new request needs the summary bit to clear and then be set again.

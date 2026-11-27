@@ -60,6 +60,30 @@ def _snapshot(instrument):
     return state
 
 
+# Restoration order: the reference must be set before frequency-dependent
+# settings, and gain/reserve/slope before the time constant they can limit.
+_RESTORE_FIRST = ("reference_source", "reference_frequency", "harmonic")
+_RESTORE_LAST = ("lowpass_filter_slope", "time_constant")
+
+
+def _restore(instrument, state):
+    """Write a snapshot back through the public setters."""
+    middle = [
+        name for name in SETUP_PROPERTIES if name not in _RESTORE_FIRST + _RESTORE_LAST
+    ]
+    for name in (*_RESTORE_FIRST, *middle, *_RESTORE_LAST):
+        if name in state:
+            setattr(instrument, name, state[name])
+    for channel, (display, ratio) in zip(Channel, state["displays"]):
+        instrument.set_display(channel, display, ratio)
+    for channel, source in zip(Channel, state["front_outputs"]):
+        instrument.set_front_output(channel, source)
+    for parameter, (offset, expand) in zip(OutputParameter, state["offsets"]):
+        instrument.set_output_offset_expand(parameter, offset, expand)
+    for channel, voltage in zip(AuxiliaryChannel, state["aux_outputs"]):
+        instrument.set_aux_out(channel, voltage)
+
+
 def _different_sensitivity(current):
     return Sensitivity.x1m if current != Sensitivity.x1m else Sensitivity.x10m
 
@@ -95,4 +119,9 @@ def test_reset_applies_defaults_and_setup_recall_restores(
             assert instrument.output_interface == interface
         finally:
             instrument.recall_setup(SETUP_BUFFER)
+            recalled = _snapshot(instrument)
+            # Restore the recorded settings directly as well, so the instrument
+            # is left as found even if recall does not reproduce every setting.
+            _restore(instrument, saved)
+        assert recalled == saved
         assert _snapshot(instrument) == saved

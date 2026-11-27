@@ -486,12 +486,14 @@ class VirtualSR830(SR830):
             value_number = (
                 float(args[0]) if key in ("PHAS", "FREQ", "SLVL") else int(args[0])
             )
+            if (
+                key == "OFLT"
+                and self._upper_detection_range
+                and value_number > TimeConstant.s_30
+            ):
+                # Hardware ignores time constants above 30 s in the upper range.
+                return
             self._settings[key] = value_number
-            if key in ("OFLT", "ISRC", "SENS"):
-                if key == "OFLT" and value_number != TimeConstant.us_10:
-                    self._registers["lia_status"] |= int(
-                        LiaStatusFlag.TIME_CONSTANT_CHANGED
-                    )
             if key == "HARM":
                 frequency = self._reference_frequency()
                 if frequency > 0:
@@ -766,6 +768,9 @@ class VirtualSR830(SR830):
         self._front_outputs: list[int] = [FrontPanelOutputSource.COMPONENT] * 2
         self._offsets: list[tuple[float, int]] = [(0.0, OutputExpansion.x1)] * 3
         self._synchronous_filter_active: bool | None = False
+        self._upper_detection_range = (
+            self._reference_frequency() * self._settings["HARM"] > 203.12
+        )
         self._buffers: list[deque[float]] = [
             deque(maxlen=self.buffer_capacity),
             deque(maxlen=self.buffer_capacity),
@@ -840,11 +845,13 @@ class VirtualSR830(SR830):
         output overload when the filtered magnitude exceeds full scale.
         """
         now = time.monotonic()
+        detection_frequency = self._reference_frequency() * self._settings["HARM"]
         self._synchronous_filter_active = self._resolve_synchronous_filter_activity(
             bool(self._settings["SYNC"]),
-            self._reference_frequency() * self._settings["HARM"],
+            detection_frequency,
             self._synchronous_filter_active,
         )
+        self._track_detection_range(detection_frequency)
         if self._running and self._settings["SRAT"] != SampleRate.TRIGGER:
             rate = SampleRate(int(self._settings["SRAT"])).hertz
             assert rate is not None
@@ -1029,6 +1036,28 @@ class VirtualSR830(SR830):
         if not requesting:
             self._srq_acknowledged = False
         return result
+
+    def _track_detection_range(self, detection_frequency: float) -> None:
+        """Latch frequency-range crossings and their indirect time-constant change.
+
+        The range switches below 199.21 Hz or above 203.12 Hz of detection
+        frequency (manual 5-23). Entering the upper range limits the time
+        constant to 30 s; that indirect change latches the TC bit, while direct
+        OFLT writes do not.
+        """
+        if detection_frequency > 203.12:
+            upper = True
+        elif 0 < detection_frequency < 199.21:
+            upper = False
+        else:
+            return
+        if upper == self._upper_detection_range:
+            return
+        self._upper_detection_range = upper
+        self._registers["lia_status"] |= int(LiaStatusFlag.FREQUENCY_RANGE_CHANGED)
+        if upper and self._settings["OFLT"] > TimeConstant.s_30:
+            self._settings["OFLT"] = TimeConstant.s_30
+            self._registers["lia_status"] |= int(LiaStatusFlag.TIME_CONSTANT_CHANGED)
 
     def _reference_frequency(self) -> float:
         """Return the reference frequency in Hz.

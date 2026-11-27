@@ -968,6 +968,10 @@ class SR830:
                 * 17 : 3e3
                 * 18 : 10e3
                 * 19 : 30e3
+
+            Above 203.12 Hz detection frequency, time constants above 30 s are
+            unavailable; the instrument ignores such writes without reporting
+            an error. Read time_constant back to confirm the setting.
         """
         _validate_enum(tc, TimeConstant)
         if tc in range(20):

@@ -15,6 +15,7 @@ from sr830 import (
     InputConfiguration,
     InputCoupling,
     InputShieldGrounding,
+    InstrumentError,
     LineNotchFilter,
     LocalMode,
     LowPassFilterSlope,
@@ -58,7 +59,20 @@ from tests.support import preserve_settings
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
-def test_setting_round_trip(instrument, name, value):
+def test_setting_round_trip(instrument, instrument_options, request, name, value):
+    if (
+        name == "power_on_status_clear_bit"
+        and instrument_options.resource_name is not None
+        and instrument.output_interface == 0
+    ):
+        # Observed on firmware 1.07 over RS232, contrary to manual 5-20.
+        request.applymarker(
+            pytest.mark.xfail(
+                raises=(InstrumentError, ValueError),
+                strict=True,
+                reason="*PSC 0/1 is rejected as illegal and *PSC? reads 65 over RS232.",
+            )
+        )
     # These can change each other indirectly, so preserve them together.
     # Cleanup restores input/gain/reserve before filter/time constant, which
     # avoids clamping a short time constant against a temporary gain setting.

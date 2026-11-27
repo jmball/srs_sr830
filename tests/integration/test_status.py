@@ -1,5 +1,7 @@
 """Register read/write checks shared by hardware and simulation."""
 
+from contextlib import contextmanager
+
 import pytest
 
 from sr830 import (
@@ -71,32 +73,58 @@ def test_status_properties_return_register_flags(instrument, name, flag_type):
     assert isinstance(getattr(instrument, name), flag_type)
 
 
-def _latch_time_constant_change(instrument):
-    # LIAS bit 5 latches whenever the time constant changes (manual 5-23).
-    current = instrument.time_constant
-    instrument.time_constant = (
-        TimeConstant.ms_30 if current != TimeConstant.ms_30 else TimeConstant.ms_100
-    )
+@contextmanager
+def _time_constant_change_latched(instrument):
+    # LIAS bit 5 latches only on indirect time-constant changes (manual 5-23).
+    # Entering the upper frequency range limits the time constant to 30 s.
+    with preserve_settings(instrument, "harmonic", "time_constant"):
+        instrument.harmonic = 1
+        instrument.reference_frequency = 100.0
+        instrument.time_constant = TimeConstant.s_100
+        instrument.lia_status  # Discard the range change just made.
+        instrument.reference_frequency = 1000.0
+        assert instrument.time_constant == TimeConstant.s_30
+        yield instrument
 
 
-def test_lia_status_clears_on_read(instrument):
+def test_direct_time_constant_write_does_not_latch_change(internal_reference):
+    instrument = internal_reference
     with preserve_settings(instrument, "time_constant"):
-        _latch_time_constant_change(instrument)
-        assert instrument.lia_status & LiaStatusFlag.TIME_CONSTANT_CHANGED
+        instrument.lia_status
+        current = instrument.time_constant
+        instrument.time_constant = (
+            TimeConstant.ms_30 if current != TimeConstant.ms_30 else TimeConstant.ms_100
+        )
         assert not instrument.lia_status & LiaStatusFlag.TIME_CONSTANT_CHANGED
 
 
-def test_status_bit_query_reads_latched_bit(instrument):
-    with preserve_settings(instrument, "time_constant"):
-        _latch_time_constant_change(instrument)
+def test_upper_range_ignores_time_constant_above_30_s(internal_reference):
+    instrument = internal_reference
+    with preserve_settings(instrument, "harmonic", "time_constant"):
+        instrument.harmonic = 1
+        instrument.reference_frequency = 1000.0
+        instrument.time_constant = TimeConstant.ms_100
+        instrument.time_constant = TimeConstant.s_100
+        assert instrument.time_constant == TimeConstant.ms_100
+
+
+def test_lia_status_clears_on_read(internal_reference):
+    with _time_constant_change_latched(internal_reference) as instrument:
+        status = instrument.lia_status
+        assert status & LiaStatusFlag.TIME_CONSTANT_CHANGED
+        assert status & LiaStatusFlag.FREQUENCY_RANGE_CHANGED
+        assert not instrument.lia_status & LiaStatusFlag.TIME_CONSTANT_CHANGED
+
+
+def test_status_bit_query_reads_latched_bit(internal_reference):
+    with _time_constant_change_latched(internal_reference) as instrument:
         bit = LiaStatusBit.TIME_CONSTANT_CHANGED
         assert instrument.get_status_byte(StatusRegister.LIA_STATUS, bit) == 1
         assert instrument.get_status_byte(StatusRegister.LIA_STATUS, bit) == 0
 
 
-def test_clear_status_registers(instrument):
-    with preserve_settings(instrument, "time_constant"):
-        _latch_time_constant_change(instrument)
+def test_clear_status_registers(internal_reference):
+    with _time_constant_change_latched(internal_reference) as instrument:
         instrument.clear_status_registers()
         assert not instrument.lia_status & LiaStatusFlag.TIME_CONSTANT_CHANGED
 

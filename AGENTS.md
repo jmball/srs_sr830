@@ -208,7 +208,9 @@ the hardware driver's context manager calls `disconnect()` on exit.
   acquisition use elapsed monotonic time internally; inherit hardware wait
   helpers. Auto functions are instantaneous. There is no public clock, time
   stepping, set_signal(), status injection, or callback API; status flags arise
-  from simulated conditions. Simulation tests patch internal time
+  from simulated conditions. Entering the upper detection range latches the
+  range bit and, when it forces the time constant down to 30 s, the TC bit;
+  direct OFLT writes never latch TC, and writes above 30 s are ignored there. Simulation tests patch internal time
   sources with simulation_clock instead of adding simulation-only caller steps.
   Keep physical units, phase, display offsets/ratios, buffer cadence, register
   latching/clear-on-read, and setup copies consistent. Expand changes ordinary
