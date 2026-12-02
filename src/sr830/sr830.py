@@ -2574,8 +2574,12 @@ class SR830:
                 "Timeout and polling interval must be finite and positive."
             )
 
-    def wait_for_settling(self, *, time_constants: float | None = None) -> None:
-        """Wait a calculated low-pass settling delay using the current settings.
+    def settling_delay(self, *, time_constants: float | None = None) -> float:
+        """Calculate the low-pass settling delay for the current settings.
+
+        Performs two configuration queries (one when time_constants is given)
+        and does not wait, so callers can implement their own interruptible or
+        asynchronous waits.
 
         Parameters
         ----------
@@ -2583,6 +2587,11 @@ class SR830:
             Finite positive multiplier overriding the manual's slope-dependent
             recommendation. When omitted, use 5, 7, 9, or 10 time constants for
             slopes of 6, 12, 18, or 24 dB/oct respectively.
+
+        Returns
+        -------
+        delay : float
+            Recommended delay in seconds.
 
         Notes
         -----
@@ -2592,10 +2601,10 @@ class SR830:
         Read the actual time constant because other settings may change it.
         The configuration queries also wait for preceding commands to complete.
 
-        There is no overall timeout for the calculated sleep. Configuration
-        queries retain their normal VISA I/O timeouts and exception handling.
-        This estimate excludes synchronous-filter transients, external reference
-        locking, and noise-estimate averaging; it does not measure stability.
+        Configuration queries retain their normal VISA I/O timeouts and
+        exception handling. This estimate excludes synchronous-filter
+        transients, external reference locking, and noise-estimate averaging;
+        it does not measure stability.
 
         Raises
         ------
@@ -2615,7 +2624,20 @@ class SR830:
         delay = time_constants * TimeConstant(self.time_constant).seconds
         if not math.isfinite(delay):
             raise ValueError("Calculated settling delay must be finite.")
-        time.sleep(delay)
+        return delay
+
+    def wait_for_settling(self, *, time_constants: float | None = None) -> None:
+        """Sleep for settling_delay() using the current settings.
+
+        See settling_delay() for the manual's estimate, its limitations, and
+        the ValueError conditions. There is no overall timeout for the sleep.
+
+        Parameters
+        ----------
+        time_constants : float, optional
+            Finite positive multiplier passed to settling_delay().
+        """
+        time.sleep(self.settling_delay(time_constants=time_constants))
 
     def read_fast_data(
         self, samples: int, *, timeout: float = 10.0

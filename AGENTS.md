@@ -194,7 +194,8 @@ the hardware driver's context manager calls `disconnect()` on exit.
 - Completion waits and FAST reads have finite timeout budgets. Settling waits
   have no overall timeout: default to the manual's 99% low-pass estimates of
   5/7/9/10 time constants for 6/12/18/24 dB/oct (manual 3-21), with an optional
-  finite positive time_constants override. Configuration queries keep normal
+  finite positive time_constants override. settling_delay() returns that delay
+  without sleeping; wait_for_settling() only sleeps for it. Configuration queries keep normal
   VISA timeouts. Settling does not measure physical stability or include
   synchronous-filter transients, reference lock, or noise-estimate averaging.
 - Virtual connect() needs no resource name and defaults to GPIB. Supplied
@@ -206,7 +207,7 @@ the hardware driver's context manager calls `disconnect()` on exit.
   to four zero-volt inputs. Reuse set_external_reference()/set_aux_input() validation
   for constructor conditions, with per-instance copies. Settling and
   acquisition use elapsed monotonic time internally; inherit hardware wait
-  helpers. Auto functions are instantaneous. There is no public clock, time
+  helpers, including settling_delay(). Auto functions are instantaneous. There is no public clock, time
   stepping, set_signal(), status injection, or callback API; status flags arise
   from simulated conditions. Entering the upper detection range latches the
   range bit and, when it forces the time constant down to 30 s, the TC bit;

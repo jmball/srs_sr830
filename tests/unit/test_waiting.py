@@ -6,7 +6,7 @@ import pytest
 import pyvisa
 from pyvisa.constants import StatusCode
 
-from sr830 import SerialPollFlag
+from sr830 import LowPassFilterSlope, SerialPollFlag, TimeConstant
 from tests.support import ManualClock
 
 pytestmark = pytest.mark.usefixtures("clock")
@@ -91,6 +91,60 @@ def test_settling_rejects_overflow_before_sleep(mock_instrument, query_replies, 
     with pytest.raises(ValueError, match="delay must be finite"):
         mock_instrument.wait_for_settling(time_constants=1e308)
     assert clock.now == 0
+
+
+@pytest.mark.parametrize(
+    "slope,multiplier",
+    [
+        (LowPassFilterSlope.dB_6, 5),
+        (LowPassFilterSlope.dB_12, 7),
+        (LowPassFilterSlope.dB_18, 9),
+        (LowPassFilterSlope.dB_24, 10),
+    ],
+)
+def test_settling_delay_uses_manual_slope_recommendation(simulation, slope, multiplier):
+    simulation.lowpass_filter_slope = slope
+    simulation.time_constant = TimeConstant.s_3
+    assert simulation.settling_delay() == pytest.approx(multiplier * 3)
+
+
+def test_settling_delay_override(simulation):
+    simulation.time_constant = TimeConstant.ms_300
+    assert simulation.settling_delay(time_constants=2.5) == pytest.approx(0.75)
+
+
+@pytest.mark.parametrize("time_constants", [0, -1, float("nan"), float("inf")])
+def test_settling_delay_rejects_invalid_overrides_before_io(
+    mock_instrument, resource, time_constants
+):
+    with pytest.raises(ValueError, match="finite and positive"):
+        mock_instrument.settling_delay(time_constants=time_constants)
+    resource.query.assert_not_called()
+
+
+def test_settling_delay_does_not_sleep(simulation, monkeypatch):
+    def fail(seconds):
+        raise AssertionError(f"settling_delay slept for {seconds} s")
+
+    monkeypatch.setattr("sr830.sr830.time.sleep", fail)
+    simulation.time_constant = TimeConstant.s_1
+    assert simulation.settling_delay() > 0
+
+
+@pytest.mark.parametrize("time_constants", [None, 2.5])
+def test_wait_for_settling_sleeps_for_settling_delay(
+    mock_instrument, monkeypatch, clock, time_constants
+):
+    calls = []
+
+    def delay(**kwargs):
+        calls.append(kwargs)
+        return 1.25
+
+    monkeypatch.setattr(mock_instrument, "settling_delay", delay)
+    assert mock_instrument.wait_for_settling(time_constants=time_constants) is None
+    assert calls == [{"time_constants": time_constants}]
+    assert clock.now == 1.25
 
 
 @pytest.mark.parametrize(

@@ -318,8 +318,11 @@ query is answered after the command finishes, within the VISA I/O timeout.
 `wait_until_ready(timeout=10)` can wait for independently initiated operations,
 using native VISA status polling where supported and a queued query otherwise.
 
-`wait_for_settling()` queries the actual filter slope and time constant, then
-waits the manual's approximate time to reach 99% of the final value:
+`settling_delay()` queries the actual filter slope and time constant and
+returns, without waiting, the manual's approximate time in seconds to reach 99%
+of the final value. `wait_for_settling()` sleeps for that delay; applications
+that need an interruptible or asynchronous wait can use `settling_delay()` with
+their own wait (for example `threading.Event.wait`):
 
 | Slope | Time constants |
 |---|---:|
@@ -330,7 +333,7 @@ waits the manual's approximate time to reach 99% of the final value:
 
 These values come from the SR830 manual's "Intrinsic (Random) Noise Sources",
 printed page 3-21 ([PDF page 49](https://www.thinksrs.com/downloads/pdfs/manuals/SR830m.pdf#page=49)).
-Use `wait_for_settling(time_constants=20)` to override the multiplier. There is
+Use `time_constants=20` with either method to override the multiplier. There is
 no overall settling timeout; configuration queries retain normal VISA I/O
 timeouts and error handling. This estimates low-pass settling rather than
 measuring stability. Synchronous-filter transients, external reference locking,
@@ -427,7 +430,8 @@ selected time constant and slope. Constructor inputs start at steady state.
 The simulator uses monotonic elapsed time internally. Acquisition samples and
 cascaded low-pass responses are calculated when the driver is accessed; no
 background thread or caller-driven time stepping is needed. The hardware
-`wait_until_ready()` and `wait_for_settling()` implementations are inherited.
+`wait_until_ready()`, `settling_delay()`, and `wait_for_settling()`
+implementations are inherited.
 FAST reads wait for samples and enforce their timeout budgets. Auto-phase,
 auto-gain, auto-reserve, and auto-offset complete immediately. There is no public
 clock, time-advance method, or signal callback. Tests patch internal time sources

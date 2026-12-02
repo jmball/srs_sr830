@@ -19,7 +19,7 @@ simulated acquisition. No hardware is opened without an explicit resource.
 | `unit/test_validation.py` | Invalid public arguments and strict integer protocol fields |
 | `unit/test_buffers.py` | All trace formats, range checks, pause/resume, and framing recovery |
 | `unit/test_fast_transfer.py` | FAST decoding, lifecycle guards, and failure cleanup |
-| `unit/test_waiting.py` | Completion polling, manual slope-based settling, and VISA error propagation |
+| `unit/test_waiting.py` | Completion polling, manual slope-based settling delay and wait, and VISA error propagation |
 | `unit/test_simulation.py` | Deterministic filters, signals, setups, registers, acquisition, and streaming |
 | `unit/test_logging.py` | Library logging policy, warnings, and error decoding |
 | `unit/test_instrument_fixtures.py` | Backend selection, option forwarding, failures, restoration, and reconnect gap with fake VISA |
